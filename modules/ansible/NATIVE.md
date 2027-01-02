@@ -125,7 +125,7 @@ cd /
 sudo -H -u pxe-tools-ansible ansible-galaxy collection install ansible.windows
 ```
 
-Elles vont dans `/var/lib/pxe-tools-ansible/.ansible/collections`, hors du clone
+Elles vont dans `/var/lib/pxe-tools-ansible/home/.ansible/collections`, hors du clone
 des playbooks. Recommencez avec `--upgrade` pour les mettre à jour. Une collection
 est du code exécuté avec les droits de ce compte ; l’approbation des sources ne
 la contrôle pas.
