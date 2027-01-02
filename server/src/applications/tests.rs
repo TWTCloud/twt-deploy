@@ -514,6 +514,12 @@ fn a_version_is_up_to_date_only_when_the_catalogue_could_be_compared() {
     assert_eq!(checked(&db, module_root()), false);
     receive(&db, |_| ());
     assert_eq!(checked(&db, module_root()), true);
+    db.execute(
+        "UPDATE application_catalogue SET refused_at=CURRENT_TIMESTAMP",
+        [],
+    )
+    .unwrap();
+    assert_eq!(checked(&db, module_root()), false);
     db.execute("DELETE FROM application_catalogue", []).unwrap();
     assert_eq!(checked(&db, module_root()), true);
 }
@@ -575,6 +581,36 @@ fn a_return_keeps_the_data_only_when_every_version_since_allows_it() {
     assert_eq!(
         previous[0].backup.as_deref(),
         Some("/sauvegarde-bis-3.5.1.tar")
+    );
+}
+
+#[test]
+fn a_version_reached_by_an_interrupted_update_can_still_be_left() {
+    let mut db = setup();
+    let id = umami(&mut db);
+    receive(&db, next_umami(None));
+    assert!(queue(&db, id, &Change::Update("3.6.0")));
+    assert_eq!(claim(&mut db).unwrap(), Some(id));
+    db.execute(
+        "UPDATE application_installs SET status='interrupted',started_at='2026-12-30 08:00:00'",
+        [],
+    )
+    .unwrap();
+    assert!(previous_versions(&db, id).unwrap().is_empty());
+    assert!(queue(&db, id, &Change::Recover));
+    assert_eq!(claim(&mut db).unwrap(), Some(id));
+    db.execute(
+        "UPDATE application_installs SET status='success',version='3.6.0',
+         release_id=(SELECT max(id) FROM application_releases WHERE version='3.6.0'),
+         replaced_backup='/sauvegarde-3.5.1.tar'",
+        [],
+    )
+    .unwrap();
+    let previous = detail(&db, module_root(), id).unwrap().unwrap()["previous"].clone();
+    // The data at stake is counted from the copy, made when the update started.
+    assert_eq!(
+        previous,
+        json!([{"version":"3.5.1","backup_at":"2026-12-30T08:00:00Z","keeps_data":false}])
     );
 }
 

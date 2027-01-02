@@ -426,7 +426,8 @@ class App:
     def execute(self, payload):
         action = payload['action']
         if self.pending.exists() and private_json(self.pending).get('opened'):
-            # Coupure après la réouverture : l’application a pu recevoir des données, sa copie ne doit plus revenir.
+            # Coupure après la réouverture : l’application a pu recevoir des données, sa copie ne revient que sur demande.
+            self.replaced_backup = private_json(self.pending)['backup']
             self.pending.unlink()
         if self.pending.exists():
             if action == 'recover':

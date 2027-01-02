@@ -450,6 +450,43 @@ async fn la_fiche_suit_une_mise_a_jour_un_echec_et_un_retour() {
     assert_eq!(notice["app"], "/applications/1");
     assert_eq!(get(&bench, "sans-cible", NOTIFICATIONS).await, json!([]));
 
+    // Une liaison coupée peut laisser l’application arrêtée : elle prévient aussi, comme un redémarrage raté.
+    for (operation, fin, titre) in [
+        (
+            "update",
+            "status='interrupted',step='application',step_status='en_cours'",
+            "Opération interrompue sur une application",
+        ),
+        (
+            "backup",
+            "status='interrupted',step='base',step_status='en_cours'",
+            "Opération interrompue sur une application",
+        ),
+        (
+            "backup",
+            "status='failed',step='retour',step_status='echec'",
+            "Application arrêtée",
+        ),
+    ] {
+        db.execute_batch(&format!(
+            "DELETE FROM application_history;
+             UPDATE application_installs SET status='running',operation='{operation}';
+             UPDATE application_installs SET {fin};"
+        ))
+        .unwrap();
+        let notices = get(&bench, "lecteur", NOTIFICATIONS).await;
+        assert_eq!(notices[0]["title"], titre, "{operation} {fin}");
+        assert_eq!(notices[0]["app"], "/applications/1");
+        assert_eq!(get(&bench, "sans-cible", NOTIFICATIONS).await, json!([]));
+    }
+    db.execute_batch(
+        "DELETE FROM application_history;
+         UPDATE application_installs SET status='running',operation='backup';
+         UPDATE application_installs SET status='failed',step='base',step_status='echec';",
+    )
+    .unwrap();
+    assert_eq!(get(&bench, "lecteur", NOTIFICATIONS).await, json!([]));
+
     let masquee = get(&bench, "sans-cible", "/admin/api/application-installs").await;
     assert_eq!(masquee["items"], json!([]));
     let refusee = bench

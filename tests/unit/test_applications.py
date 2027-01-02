@@ -579,8 +579,9 @@ class Deployment(unittest.TestCase):
                 runtime.save(app.pending, {'backup': str(self.root / 'ancienne.tar'), 'opened': True})
                 with (patch.object(app, 'recover') as recover, patch.object(app, 'activate') as activate,
                       patch.object(app, 'snapshot') as snapshot):
-                    app.execute({'action': action, 'backup': str(self.root / 'copie.tar')})
+                    outcome = app.execute({'action': action, 'backup': str(self.root / 'copie.tar')})
                 recover.assert_not_called()
+                self.assertEqual(outcome['replaced_backup'], str(self.root / 'ancienne.tar'))
                 (snapshot if action == 'backup' else activate).assert_called_once()
                 self.assertFalse(app.pending.exists())
 

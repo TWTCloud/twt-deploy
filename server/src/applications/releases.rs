@@ -270,12 +270,16 @@ pub(crate) fn previous_versions(db: &Connection, id: i64) -> rusqlite::Result<Ve
         |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
     )?;
     let mut statement = db.prepare(
-        "SELECT from_version,backup,strftime('%Y-%m-%dT%H:%M:%SZ',COALESCE(started_at,ended_at)),
+        "SELECT from_version,backup,strftime('%Y-%m-%dT%H:%M:%SZ',COALESCE(
+             (SELECT p.started_at FROM application_history p
+              WHERE h.operation='recover' AND p.install_id=h.install_id AND p.id<h.id AND p.status='interrupted'
+              ORDER BY p.id DESC LIMIT 1),started_at,ended_at)),
            (SELECT r.data_compatible_from FROM application_history p
             JOIN application_releases r ON r.id=p.release_id AND r.version=h.from_version
             WHERE p.install_id=h.install_id AND p.id<h.id ORDER BY p.id DESC LIMIT 1)
          FROM application_history h WHERE install_id=?1 AND status='success'
-         AND operation IN ('update','rollback','restore') AND from_version IS NOT NULL ORDER BY id DESC",
+         AND (operation IN ('update','rollback','restore') OR operation='recover' AND from_version<>to_version)
+         AND from_version IS NOT NULL ORDER BY id DESC",
     )?;
     let left = statement
         .query_map([id], |row| {
@@ -332,14 +336,15 @@ fn host(db: &Connection, item: &Value) -> rusqlite::Result<Value> {
     Ok(json!({"kind":"remote-hosts","id":id.map(|id| id.to_string()),"name":name}))
 }
 
-/// False while a newer catalogue is announced but cannot be read: it may hold a version nobody compared.
+/// False while a newer catalogue is refused or cannot be read: it may hold a version nobody compared.
 fn catalogue_current(db: &Connection) -> rusqlite::Result<bool> {
-    let announced: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM application_catalogue WHERE version IS NOT NULL)",
+    let (announced, refused): (bool, bool) = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM application_catalogue WHERE version IS NOT NULL),
+                EXISTS(SELECT 1 FROM application_catalogue WHERE refused_at IS NOT NULL)",
         [],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    Ok(!announced || received(db)?.is_some())
+    Ok(!refused && (!announced || received(db)?.is_some()))
 }
 
 fn complete(

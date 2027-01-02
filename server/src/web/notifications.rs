@@ -55,8 +55,9 @@ WITH recent(kind,id,machine,task,status,at) AS (
   UNION ALL
   SELECT 'application',h.id,NULL,h.install_id,h.status,h.ended_at
   FROM application_history h JOIN application_installs a ON a.id=h.install_id
-  WHERE ?6 AND CASE WHEN a.machine_id IS NULL THEN ?8 ELSE ?7 END AND h.status='failed'
-    AND h.operation IN ('update','rollback','restore') AND h.ended_at >= datetime('now','-7 days')
+  WHERE ?6 AND CASE WHEN a.machine_id IS NULL THEN ?8 ELSE ?7 END AND h.status IN ('failed','interrupted')
+    AND (h.operation IN ('update','rollback','restore') OR h.operation IN ('backup','recover')
+      AND (h.status='interrupted' OR h.step='retour' AND h.step_status='echec')) AND h.ended_at >= datetime('now','-7 days')
 )
 SELECT r.kind,r.id,r.machine,r.task,r.status,unixepoch(r.at),
        COALESCE(NULLIF(TRIM(m.hostname),''),m.mac)
@@ -220,7 +221,8 @@ fn recent(db: &Connection, account: &Account, new_console: bool) -> rusqlite::Re
 fn application(db: &Connection, id: i64, at: i64) -> rusqlite::Result<Notice> {
     db.query_row(
         "SELECT h.install_id,COALESCE(r.name,a.application),
-           COALESCE(NULLIF(TRIM(m.hostname),''),m.mac,s.name),h.operation,h.step='retour' AND h.step_status='echec'
+           COALESCE(NULLIF(TRIM(m.hostname),''),m.mac,s.name),h.operation,h.step='retour' AND h.step_status='echec',
+           h.status='interrupted'
          FROM application_history h JOIN application_installs a ON a.id=h.install_id
          LEFT JOIN application_releases r ON r.id=a.release_id
          LEFT JOIN machines m ON m.id=a.machine_id LEFT JOIN remote_hosts s ON s.id=a.remote_host_id
@@ -230,10 +232,12 @@ fn application(db: &Connection, id: i64, at: i64) -> rusqlite::Result<Notice> {
             let (name, host): (String, String) = (row.get(1)?, row.get(2)?);
             let update = row.get::<_, String>(3)? == "update";
             let stopped = row.get::<_, Option<bool>>(4)? == Some(true);
+            let interrupted: bool = row.get(5)?;
             Ok(Notice {
                 key: format!("application:{id}:{at}"),
                 title: match (stopped, update) {
                     (true, _) => "Application arrêtée",
+                    _ if interrupted => "Opération interrompue sur une application",
                     (false, true) => "Échec de la mise à jour d’une application",
                     (false, false) => "Échec du retour d’une application",
                 },
