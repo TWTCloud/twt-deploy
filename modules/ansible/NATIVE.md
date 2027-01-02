@@ -113,6 +113,23 @@ ce compte. Cette vérification ne détecte pas tous les droits accordés par des
 ACL, règles sudoers, polices d’accès ou services déjà présents :
 l’administrateur doit vérifier ces accès sur une machine existante.
 
+## Collections
+
+`ansible-core` ne contient que les modules `ansible.builtin`. TWT Deploy
+n’installe pas les collections dont vos playbooks ont besoin et ne lit pas
+`collections/requirements.yml` : installez-les pour le compte Ansible, sur le
+serveur TWT Deploy. Par exemple, pour Windows Server :
+
+```sh
+cd /
+sudo -H -u pxe-tools-ansible ansible-galaxy collection install ansible.windows
+```
+
+Elles vont dans `/var/lib/pxe-tools-ansible/home/.ansible/collections`, hors du clone
+des playbooks. Recommencez avec `--upgrade` pour les mettre à jour. Une collection
+est du code exécuté avec les droits de ce compte ; l’approbation des sources ne
+la contrôle pas.
+
 Les collections, les installations sur des cibles SSH réelles et les autres
 versions de distribution nécessitent leurs propres validations. Le module et
 le socle doivent être compatibles : ce paquet demande la branche 0.1 du socle.
