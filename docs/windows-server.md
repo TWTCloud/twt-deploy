@@ -178,8 +178,9 @@ n'est créé et SSH reste fermé.
 
 - Le module Ansible activé, avec la clé publique et le compte technique. Pour
   Windows, ce nom de compte doit faire 20 caractères au plus.
-- `ansible-core` 2.18 ou plus récent et la collection `ansible.windows` dans le
-  dépôt de playbooks, par exemple dans `collections/requirements.yml`.
+- `ansible-core` 2.18 ou plus récent et la collection `ansible.windows`,
+  [installée à la main](../modules/ansible/NATIVE.md#collections) : TWT Deploy
+  n'installe pas celles du fichier `collections/requirements.yml`.
 - Un inventaire dont l'hôte porte exactement le nom du serveur saisi dans la
   console (le worker lance `--limit <nom>`, sensible à la casse).
   `ansible_host` doit être l'adresse IP du serveur ou son nom court :
