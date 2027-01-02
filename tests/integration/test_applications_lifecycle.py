@@ -256,7 +256,7 @@ class Lifecycle:
     def fail_control(self):
         script = self.module / 'common/manage.py'
         original = script.read_text()
-        anchor = '        self.edge.verify(self.route, self.state'
+        anchor = '        self.edge.verify(route, self.state'
         require(original.count(anchor) == 1, 'Point de contrôle introuvable.')
         fault = f"""        if upgrade:
             import time
@@ -271,7 +271,7 @@ class Lifecycle:
 """
         script.write_text(original.replace(anchor, fault + anchor))
         try:
-            self.operation('update', fails=True, damage=self.hooks.get('damage_fixture', Lifecycle.damage_fixture))
+            self.operation('update', fails=True, damage=self.damage_behind_a_closed_address)
             journal = (ROOT / f'{self.app}.failure.log').read_text()
             require('Code de retour : 23' in journal, 'Le journal technique a perdu le code de la commande.')
             for secret in self.secrets:
@@ -280,6 +280,12 @@ class Lifecycle:
             script.write_text(original)
             self.fault_ready.unlink(missing_ok=True)
             self.fault_done.unlink(missing_ok=True)
+
+    def damage_behind_a_closed_address(self, _):
+        with self.browser() as session:
+            require(session.get(self.url + self.login_path, timeout=10).status_code == 503,
+                    'L’adresse est ouverte avant la fin du contrôle.')
+        self.hooks.get('damage_fixture', Lifecycle.damage_fixture)(self)
 
     def damage_fixture(self):
         self.sql("UPDATE pxe_tools_ci SET value = 'migration invalide';")

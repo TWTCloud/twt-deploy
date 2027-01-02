@@ -524,7 +524,7 @@ class Deployment(unittest.TestCase):
 
     def test_recover_finishes_an_interrupted_return_or_starts_the_application_again(self):
         app, events = self.installed()
-        app.pending.write_text('{}')
+        runtime.save(app.pending, {'backup': None})
         with patch.object(app, 'recover', side_effect=app.pending.unlink) as recover, patch.object(app, 'activate') as activate:
             self.assertEqual(app.execute({'action': 'recover'})['version'], '3.4.5')
             recover.assert_called_once()
@@ -532,6 +532,57 @@ class Deployment(unittest.TestCase):
             self.assertEqual(events, [('retour', 'en_cours'), ('retour', 'ok'), ('controle', 'ok')])
             app.execute({'action': 'recover'})
             activate.assert_called_once()
+
+    def test_an_application_left_stopped_says_so_whatever_the_action(self):
+        def stopped(app, **_):
+            app.progress('controle', 'en_cours')
+            raise runtime.Refusal('contrôle')
+
+        for action, pending in (('backup', True), ('recover', True), ('recover', False), ('backup', False)):
+            with self.subTest(action=action, pending=pending):
+                shutil.rmtree(self.root / 'apps/docuseal', ignore_errors=True)
+                app, events = self.installed()
+                app.pending.unlink(missing_ok=True)
+                if pending:
+                    runtime.save(app.pending, {'backup': None})
+                with (patch.object(app, 'recover', side_effect=lambda: stopped(app)),
+                      patch.object(app, 'activate', side_effect=lambda: stopped(app)),
+                      patch.object(app, 'command'), patch.object(app, 'diagnose'),
+                      patch.object(manage, 'run', return_value=Mock(stdout='0')), patch.object(manage, 'archive'),
+                      self.assertRaises(runtime.Refusal)):
+                    app.execute({'action': action, 'backup': str(self.root / 'copie.tar')})
+                self.assertEqual(events[-1], ('retour', 'echec'))
+
+    def test_the_address_stays_closed_to_visitors_until_the_control_has_passed(self):
+        app, _ = self.installed()
+        runtime.save(app.pending, {'backup': None})
+        seen = []
+
+        def route(_, entry):
+            seen.append(('route', entry, runtime.private_json(app.pending).get('opened', False)))
+
+        with (patch.object(app, 'start'), patch.object(app.edge, 'route', side_effect=route),
+              patch.object(app.edge, 'verify', side_effect=lambda entry, *_: seen.append(('verify', entry, False)))):
+            app.activate()
+        (_, closed, before), (_, controlled, _), (_, opened, after) = seen
+        self.assertEqual((opened, before, after), (app.route, False, True))
+        self.assertEqual(controlled, closed)
+        rules = edge.caddyfile({'docuseal': closed}, 'lan')
+        self.assertIn(f'@closed not header {runtime.CONTROL} {closed["control"]}\n    respond @closed 503', rules)
+        self.assertNotIn('@closed', edge.caddyfile({'docuseal': opened}, 'lan'))
+
+    def test_a_cut_after_the_reopening_never_puts_the_former_copy_back(self):
+        for action in ('backup', 'recover'):
+            with self.subTest(action=action):
+                shutil.rmtree(self.root / 'apps/docuseal', ignore_errors=True)
+                app, _ = self.installed()
+                runtime.save(app.pending, {'backup': str(self.root / 'ancienne.tar'), 'opened': True})
+                with (patch.object(app, 'recover') as recover, patch.object(app, 'activate') as activate,
+                      patch.object(app, 'snapshot') as snapshot):
+                    app.execute({'action': action, 'backup': str(self.root / 'copie.tar')})
+                recover.assert_not_called()
+                (snapshot if action == 'backup' else activate).assert_called_once()
+                self.assertFalse(app.pending.exists())
 
     def test_restore_refuses_a_missing_backup_before_touching_the_service(self):
         app, _ = self.installed()

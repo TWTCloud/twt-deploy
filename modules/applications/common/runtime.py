@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 PROJECT = 'pxe-tools-applications'
+CONTROL = 'X-TWT-Deploy-Control'
 NETWORK = PROJECT + '-web'
 COMPOSE = ['docker-compose'] if os.environ.get('PXE_APPLICATIONS_RUNTIME', 'debian') == 'debian' else ['docker', 'compose']
 PRIVATE_NETWORKS = tuple(map(ipaddress.ip_network, ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '127.0.0.0/8')))
@@ -129,7 +130,7 @@ def wait_for(probe, timeout, failure):
         time.sleep(2)
 
 
-def request(address, port, hostname, path, context=None, method='GET'):
+def request(address, port, hostname, path, context=None, method='GET', control=None):
     if context is None:
         connection = http.client.HTTPConnection(address, port, timeout=4)
     else:
@@ -137,8 +138,11 @@ def request(address, port, hostname, path, context=None, method='GET'):
         connection._create_connection = lambda _, timeout, source_address: (
             socket.create_connection((address, port), timeout, source_address)
         )
+    headers = {'Host': hostname, 'X-Forwarded-Proto': 'https'}
+    if control:
+        headers[CONTROL] = control
     try:
-        connection.request(method, path, headers={'Host': hostname, 'X-Forwarded-Proto': 'https'})
+        connection.request(method, path, headers=headers)
         response = connection.getresponse()
         return response.status, response.read(2**20)
     finally:

@@ -2267,6 +2267,8 @@ def run_application(id: int, bundle: list) -> None:
         job = db.execute("SELECT * FROM application_installs WHERE id=? AND status='running'", (id,)).fetchone()
     if job is None:
         return
+    observer = None
+    final_events = []
     try:
         if not is_ansible_enabled() or os.environ.get("PXE_ANSIBLE_MODE") != "system":
             raise RemoteRefused("Activez le module Ansible système pour exécuter une opération sur une application.")
@@ -2317,8 +2319,6 @@ def run_application(id: int, bundle: list) -> None:
                    "ANSIBLE_HOST_KEY_CHECKING": "True", "ANSIBLE_INVENTORY": opened.inventory,
                    "ANSIBLE_NOCOLOR": "1", "ANSIBLE_STDOUT_CALLBACK": "default"}
             stop = threading.Event()
-            observer = None
-            final_events = []
             failure_journal = None
 
             def observe(path):
@@ -2428,10 +2428,12 @@ def run_application(id: int, bundle: list) -> None:
         reason = str(error)
     except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         reason = "Impossible de préparer l’exécution ou de lire le résultat privé de l’application."
+    # The engine was launched and announced no failure: nobody knows yet what the server runs.
+    unknown = observer is not None and not any(state == "echec" for _, state, _ in final_events)
     with db_connect() as db:
-        db.execute("UPDATE application_installs SET status='failed',reason=?,ended_at=CURRENT_TIMESTAMP,"
+        db.execute("UPDATE application_installs SET status=?,reason=?,ended_at=CURRENT_TIMESTAMP,"
                    "updated_at=CURRENT_TIMESTAMP WHERE id=? AND operation_id IS ? AND status='running'",
-                   (reason, id, job["operation_id"]))
+                   ("interrupted" if unknown else "failed", reason, id, job["operation_id"]))
 
 
 def run_standalone_playbook(job_id: int, hostname: str, role: str, extra_vars: str | None, *, title: str,

@@ -51,8 +51,10 @@ Ces installations sont fournies avec TWT Deploy.
 - **Catalogue.** Avec les paquets APT, TWT Deploy lit le catalogue du paquet `twt-deploy-ansible` publié, sans
   l’installer. La signature du dépôt et l’empreinte du paquet sont vérifiées avant toute lecture. Un catalogue refusé
   n’est pas utilisé et la console le signale. Avec Docker et RPM, le catalogue reste celui livré avec TWT Deploy.
-- **Échec.** L’adresse reste fermée pendant la mise à jour. Si l’application ne répond pas, l’ancienne version et ses
-  données sont remises. Rien n’est relancé sans demande.
+- **Échec.** L’adresse reste fermée pendant la mise à jour et n’ouvre qu’après le contrôle. Si l’application ne répond
+  pas, l’ancienne version et ses données sont remises. Rien n’est relancé sans demande.
+- **Résultat inconnu.** Si la liaison avec le serveur se coupe, l’opération est dite interrompue. **Remettre en service**
+  termine le retour, ou relance l’application si elle avait déjà rouvert.
 - **Rester sur une version.** La fiche bloque les mises à jour de l’application, y compris par l’API, jusqu’à ce
   que ce choix soit levé.
 - **Revenir à une version.** Si l’ancienne version sait lire les données actuelles, elles sont conservées. Sinon, la

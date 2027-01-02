@@ -210,10 +210,17 @@ class App:
 
     def activate(self, first_password=None, upgrade=False):
         self.start(first_password, upgrade)
-        self.edge.route(self.id, self.route)
-        self.edge.verify(self.route, self.state['facade'], self.adapter.LOGIN_PATH, self.progress)
+        route = self.route
+        if self.pending.exists():
+            # Une copie peut encore être remise : seul le contrôle passe, aucune écriture ne serait perdue.
+            route['control'] = secrets.token_hex(16)
+        self.edge.route(self.id, route)
+        self.edge.verify(route, self.state['facade'], self.adapter.LOGIN_PATH, self.progress)
         self.state['active'] = True
         save(self.record, self.state)
+        if self.pending.exists():
+            save(self.pending, dict(private_json(self.pending), opened=True))
+            self.edge.route(self.id, self.route)
 
     def stop(self):
         if (self.path / 'compose.json').is_file():
@@ -242,7 +249,18 @@ class App:
                 self.resume()
             raise
         if restart and self.state['active']:
-            self.activate()
+            self.or_stopped(self.activate)
+
+    def or_stopped(self, action):
+        """Un échec ici laisse l’application arrêtée : l’étape « retour » en échec le dit à la console."""
+        try:
+            action()
+        except Exception as error:
+            self.diagnose(error)
+            if self.step != 'retour':
+                self.progress(self.step or 'machine', 'echec')
+            self.progress('retour', 'echec')
+            raise
 
     def resume(self):
         self.progress('retour', 'en_cours')
@@ -268,7 +286,8 @@ class App:
         save(self.pending, {'backup': self.replaced_backup})
 
     def recover(self):
-        pending = private_json(self.pending)
+        pending = {'backup': private_json(self.pending)['backup']}
+        save(self.pending, pending)
         with tempfile.TemporaryDirectory(dir=self.path.parent) as temp:
             restored = Path(temp)
             if pending['backup']:
@@ -406,15 +425,18 @@ class App:
 
     def execute(self, payload):
         action = payload['action']
+        if self.pending.exists() and private_json(self.pending).get('opened'):
+            # Coupure après la réouverture : l’application a pu recevoir des données, sa copie ne doit plus revenir.
+            self.pending.unlink()
         if self.pending.exists():
             if action == 'recover':
                 self.progress('retour', 'en_cours')
-            self.recover()
+            self.or_stopped(self.recover)
             if action == 'recover':
                 self.progress('retour')
             self.step = None
         elif action == 'recover' and self.state is not None:
-            self.activate()
+            self.or_stopped(self.activate)
         if action in ('update', 'rollback', 'backup', 'reset-access', 'recover') and not (self.state and self.state['active']):
             raise Refusal('Installez d’abord l’application.')
         supported = self.manifest.get('architectures')

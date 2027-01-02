@@ -103,7 +103,9 @@ Gardez le même réglage de façade pour les applications de la machine. Donnez
   de vos clients. Elle se trouve sur la cible dans
   `/var/lib/pxe-tools-applications/caddy/data/caddy/pki/authorities/local/root.crt`.
 
-Caddy ouvre la route après le contrôle privé de l’application. Les images
+Caddy ouvre la route après le contrôle privé de l’application. Pendant une
+installation, une mise à jour ou un retour, l’adresse répond `503` aux visiteurs
+jusqu’à la fin du contrôle par la façade. Les images
 applicatives et leurs bases n’ont aucun port publié.
 
 ## Données et catalogue

@@ -428,6 +428,48 @@ class Engine(unittest.TestCase):
                 self.assertEqual(row['replaced_backup'], backups + backup if backup else None)
                 self.assertEqual((event['to_version'], event['backup']), (version, row['replaced_backup']))
 
+    def test_an_operation_whose_end_is_unknown_is_interrupted_not_failed(self):
+        with worker.db_connect() as db:
+            db.execute("INSERT INTO application_installs(remote_host_id,remote_fingerprint,application,version,"
+                       "address,settings_json,facade_json,status) VALUES(9,'fixture','nextcloud','1.2.3',"
+                       "'https://app.example.test','{\"hostname\":\"app.example.test\"}','{}','success')")
+        journal = '    "msg": "/tmp/pxe-tools-applications-fixture/progress.jsonl"\n'
+        step = '    "msg": "PXE_APPLICATION_STEP %s 100"\n'
+        cases = {
+            'time limit reached': ([journal], None, 'interrupted'),
+            'connection lost during the operation': ([journal], 4, 'interrupted'),
+            'connection lost after the control': ([journal, step % 'controle ok'], 4, 'interrupted'),
+            'failure announced by the engine': ([journal, step % 'controle echec', step % 'retour ok'], 2, 'failed'),
+            'server unreachable from the start': ([], 4, 'failed'),
+        }
+        for identifier, (reason, (lines, code, status)) in enumerate(cases.items(), 30):
+            with self.subTest(reason=reason):
+                with worker.db_connect() as db:
+                    db.execute("UPDATE application_installs SET operation='update',operation_id=?,update_version='2.0.0',"
+                               "status='running',step=NULL,step_status=NULL,steps_json=NULL", (identifier,))
+                directory = self.root / str(identifier)
+                directory.mkdir()
+                opened = remote_hosts.Session(
+                    {'id': 9, 'name': 'debian', 'address': '192.0.2.9', 'account': 'technique', 'port': 22, 'host_group': None},
+                    str(directory), {})
+                Path(opened.inventory).parent.mkdir()
+
+                def run(_command, report, **_):
+                    for line in lines:
+                        report(line)
+                    return code
+
+                with patch.object(worker, 'remote_identity', return_value=(os.getuid(), os.getgid(), {})), \
+                        patch.object(worker, 'resolve_ansible_runtime', return_value=('ansible-playbook', os.getuid(), os.getgid(), {})), \
+                        patch.object(worker, 'remote_session', return_value=contextlib.nullcontext(opened)), \
+                        patch.object(remote_hosts.Session, 'transport', return_value=contextlib.nullcontext()), \
+                        patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 255, stdout='')), \
+                        patch.object(os, 'chown'), patch.object(worker, 'run_limited_playbook', side_effect=run):
+                    worker.run_application(1, [('applications.yml', '---\n')])
+                with worker.db_connect() as db:
+                    self.assertEqual(db.execute("SELECT status FROM application_installs").fetchone()[0], status)
+                    self.assertEqual(db.execute("SELECT status FROM application_history ORDER BY id DESC LIMIT 1").fetchone()[0], status)
+
     def test_only_a_running_application_blocks_a_native_upgrade(self):
         spec = importlib.util.spec_from_file_location('upgrade_lifecycle', NATIVE / 'upgrade-lifecycle.py')
         upgrade_lifecycle = importlib.util.module_from_spec(spec)
