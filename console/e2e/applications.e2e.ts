@@ -208,7 +208,7 @@ test("la fiche montre l’étape pendant l’opération, puis l’état et l’a
   await expect(page.getByText("Opération interrompue")).toBeVisible();
   await expect(barre).toHaveAttribute("aria-valuenow", "40");
   await expect(page.getByText("Arrêtée à l’étape Application")).toBeVisible();
-  await expect(page.getByText("Le serveur TWT Deploy a redémarré pendant l’opération. Vérifiez la machine avant de relancer.")).toBeVisible();
+  await expect(page.getByText("Le worker a redémarré.")).toBeVisible();
   const retry = page.getByRole("button", { name: "Relancer l’installation" });
   const relances = await jouer(page, "POST", "/admin/api/application-installs/" + item.id + "/retry", {});
   await retry.click();

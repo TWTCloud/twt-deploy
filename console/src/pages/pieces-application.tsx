@@ -1,5 +1,5 @@
 import { Badge, Banner, Button, LayerDialog, Loader, Radio, cn, type ButtonProps } from "@cloudflare/kumo";
-import { ArrowCircleUpIcon, CheckCircleIcon, CircleIcon, DatabaseIcon, LockSimpleIcon, WarningOctagonIcon, XCircleIcon, type Icon } from "@phosphor-icons/react";
+import { ArrowCircleUpIcon, CheckCircleIcon, CircleIcon, DatabaseIcon, LockSimpleIcon, QuestionIcon, WarningOctagonIcon, XCircleIcon, type Icon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { source } from "@donnees";
 import { invalider } from "../api/signal.ts";
@@ -27,6 +27,7 @@ const ETATS: Record<EtatApplication, { libelle: string; ton: "error" | "info" | 
   echec: { libelle: "Échec", ton: "error", icone: WarningOctagonIcon },
   cours: { libelle: "", ton: "outline", icone: null },
   nouvelle: { libelle: "Nouvelle version", ton: "info", icone: ArrowCircleUpIcon },
+  inconnue: { libelle: "Version non vérifiée", ton: "outline", icone: QuestionIcon },
   figee: { libelle: "Version conservée", ton: "secondary", icone: LockSimpleIcon },
   ajour: { libelle: "À jour", ton: "secondary", icone: CheckCircleIcon },
 };

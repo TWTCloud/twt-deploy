@@ -332,7 +332,22 @@ fn host(db: &Connection, item: &Value) -> rusqlite::Result<Value> {
     Ok(json!({"kind":"remote-hosts","id":id.map(|id| id.to_string()),"name":name}))
 }
 
-fn complete(db: &Connection, files: Option<&Files>, item: &mut Value) -> Outcome<()> {
+/// False while a newer catalogue is announced but cannot be read: it may hold a version nobody compared.
+fn catalogue_current(db: &Connection) -> rusqlite::Result<bool> {
+    let announced: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM application_catalogue WHERE version IS NOT NULL)",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(!announced || received(db)?.is_some())
+}
+
+fn complete(
+    db: &Connection,
+    files: Option<&Files>,
+    current: bool,
+    item: &mut Value,
+) -> Outcome<()> {
     let application = item["application"].as_str().unwrap_or_default().to_owned();
     let version = item["version"].as_str().unwrap_or_default().to_owned();
     item["host"] = host(db, item)?;
@@ -347,12 +362,14 @@ fn complete(db: &Connection, files: Option<&Files>, item: &mut Value) -> Outcome
         .unwrap_or_else(|| application.clone())
         .into();
     item["available"] = Value::Null;
+    item["checked"] = false.into();
     if let Some(files) = files {
         if let Some(app) = manifests(files)?
             .iter()
             .find(|app| app["id"] == *application)
         {
             item["name"] = app["name"].clone();
+            item["checked"] = current.into();
         }
         item["available"] = available(files, &application, &version)?.unwrap_or_default();
     }
@@ -368,9 +385,10 @@ pub(crate) fn overview(db: &Connection, root: &Path) -> Outcome<Vec<Value>> {
     ))?;
     let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
     let files = bundle(db, root).ok();
+    let current = catalogue_current(db)?;
     rows.map(|row| {
         let mut item = serde_json::from_str(&row?)?;
-        complete(db, files.as_ref(), &mut item)?;
+        complete(db, files.as_ref(), current, &mut item)?;
         Ok(item)
     })
     .collect()
@@ -381,7 +399,7 @@ pub(crate) fn detail(db: &Connection, root: &Path, id: i64) -> Outcome<Option<Va
         return Ok(None);
     };
     let files = bundle(db, root).ok();
-    complete(db, files.as_ref(), &mut item)?;
+    complete(db, files.as_ref(), catalogue_current(db)?, &mut item)?;
     item["release"] = release(db, files.as_ref(), id, &item)?;
     item["previous"] = previous_versions(db, id)?
         .into_iter()

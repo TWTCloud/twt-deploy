@@ -1,10 +1,10 @@
 /** Ce qu’une application installée montre : son état, l’étape en cours et son passé. Aucun accès réseau. */
 import type { ApplicationServeur, EvenementApplication, OperationApplication, PointApplication } from "../api/types.ts";
 
-export type EtatApplication = "arretee" | "interrompue" | "echec" | "cours" | "nouvelle" | "figee" | "ajour";
-export const ORDRE: EtatApplication[] = ["arretee", "interrompue", "echec", "cours", "nouvelle", "figee", "ajour"];
+export type EtatApplication = "arretee" | "interrompue" | "echec" | "cours" | "nouvelle" | "inconnue" | "figee" | "ajour";
+export const ORDRE: EtatApplication[] = ["arretee", "interrompue", "echec", "cours", "nouvelle", "inconnue", "figee", "ajour"];
 
-type Suivie = Pick<ApplicationServeur, "status" | "steps" | "kept" | "available">;
+type Suivie = Pick<ApplicationServeur, "status" | "steps" | "kept" | "available" | "checked">;
 
 /** La fin du retour à l’état précédent, quand une opération a échoué. */
 export const retourDe = (steps: PointApplication[]): string | undefined => {
@@ -17,7 +17,8 @@ export function etatDe(app: Suivie): EtatApplication {
   if (app.status === "interrupted") return "interrompue";
   if (app.status === "failed") return retourDe(app.steps) === "echec" ? "arretee" : "echec";
   if (app.kept) return "figee";
-  return app.available ? "nouvelle" : "ajour";
+  if (app.available) return "nouvelle";
+  return app.checked ? "ajour" : "inconnue";
 }
 
 interface Etape { nom: string; detail: string }
@@ -76,7 +77,7 @@ export function raconter(e: EvenementApplication): { titre: string; detail?: str
   const objet = { install: `L’installation de la ${vers}`, update: `La mise à jour vers la ${vers}`, rollback: `Le retour à la ${vers}`,
     restore: change ? `Le retour à la ${vers}` : "La restauration", recover: "La remise en service", backup: "La sauvegarde",
     "reset-access": "La réinitialisation de l’accès", remove: "Le retrait", keep: "Le réglage", release: "Le réglage" }[e.operation];
-  if (e.status === "interrupted") return { titre: `${objet} : interruption`, detail: "TWT Deploy a redémarré pendant l’opération." };
+  if (e.status === "interrupted") return { titre: `${objet} : interruption`, detail: "Son résultat n’a pas pu être confirmé." };
   return { titre: `${objet} a échoué`,
     ...(e.recovery === "ok" ? { detail: "L’état précédent a été remis, sans perte." } : e.recovery === "echec" ? { detail: "L’état précédent n’a pas pu être remis." } : {}) };
 }

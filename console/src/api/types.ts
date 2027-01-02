@@ -1810,6 +1810,8 @@ export interface VersionProposee {
 export interface ApplicationServeur extends ApplicationInstallee {
   host: { kind: CibleApplication; id: string; name: string };
   available: VersionProposee | null;
+  /** Faux quand aucun catalogue à jour n’a pu être comparé à la version installée. */
+  checked: boolean;
 }
 
 export interface LectureCatalogue { read_at: string | null; refused_at: string | null }

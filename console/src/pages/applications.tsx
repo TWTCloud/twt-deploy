@@ -264,7 +264,7 @@ function FicheApplication({ app, disponible }: { app: ApplicationInstallee; disp
           {app.operation !== "install" && (actif || interrompue) && <p className="m-0 text-sm text-kumo-subtle">{OPERATIONS[app.operation]}</p>}
           <ProgressionApplication app={app} />
           {interrompue ? <Banner variant="alert" title="Opération interrompue"
-            description="Le serveur TWT Deploy a redémarré pendant l’opération. Vérifiez la machine avant de relancer." />
+            description={<span className="wrap-anywhere whitespace-pre-line">{app.reason ?? "Vérifiez la machine avant de relancer."}</span>} />
             : app.status === "failed" && <Banner variant="error" title="L’opération a échoué"
               description={<span className="wrap-anywhere whitespace-pre-line">{app.reason}</span>} />}
           {adresse && peutAcces && !acces && (app.initial_access_available || app.console_reset_available) &&

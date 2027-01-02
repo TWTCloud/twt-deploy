@@ -3,11 +3,13 @@ import type { EvenementApplication, PointApplication } from "../api/types.ts";
 import { avancement, duree, etatDe, raconter } from "./suivi-application.ts";
 
 const neuve = { version: "2.0", published_at: null, notes: null, changes_data: false };
-const etat = (plus: Partial<Parameters<typeof etatDe>[0]>) => etatDe({ status: "success", steps: [], kept: false, available: null, ...plus });
+const etat = (plus: Partial<Parameters<typeof etatDe>[0]>) => etatDe({ status: "success", steps: [], kept: false, available: null, checked: true, ...plus });
 const points = (...suite: string[]): PointApplication[] => suite.map((p, n) => [...p.split(" "), n] as unknown as PointApplication);
 
 test("l’état dit d’abord ce qui demande une action", () => {
   expect(etat({})).toBe("ajour");
+  expect(etat({ checked: false })).toBe("inconnue");
+  expect(etat({ available: neuve, checked: false })).toBe("nouvelle");
   expect(etat({ available: neuve })).toBe("nouvelle");
   expect(etat({ available: neuve, kept: true })).toBe("figee");
   expect(etat({ status: "pending", available: neuve })).toBe("cours");

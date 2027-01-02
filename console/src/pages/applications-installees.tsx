@@ -17,6 +17,7 @@ const FILTRES: Record<string, { libelle: string; etats: EtatApplication[] | null
   toutes: { libelle: "Tous les états", etats: null },
   traiter: { libelle: "À traiter", etats: ["arretee", "interrompue", "echec"] },
   nouvelle: { libelle: "Nouvelle version", etats: ["nouvelle", "cours"] },
+  inconnue: { libelle: "Version non vérifiée", etats: ["inconnue"] },
   figee: { libelle: "Version conservée", etats: ["figee"] },
   ajour: { libelle: "À jour", etats: ["ajour"] },
 };

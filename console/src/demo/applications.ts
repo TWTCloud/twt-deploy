@@ -70,7 +70,7 @@ function proposee(app: ApplicationInstallee): VersionProposee | null {
 
 const surServeur = (cle: string, app: ApplicationInstallee): ApplicationServeur => {
   const [kind, id] = cle.split("/") as [CibleApplication, string];
-  return { ...app, host: { kind, id, name: kind === "devices" ? id : "Serveur de gestion" }, available: proposee(app) };
+  return { ...app, host: { kind, id, name: kind === "devices" ? id : "Serveur de gestion" }, available: proposee(app), checked: true };
 };
 const CATALOGUE_LU = { read_at: new Date(ilYA(190) * 1000).toISOString(), refused_at: null };
 

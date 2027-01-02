@@ -63,7 +63,7 @@ function Contenu({ app, erreur }: { app: DetailApplication; erreur: Error | unde
             <DropdownMenu>
               <DropdownMenu.Trigger render={<Button variant="secondary">Actions<CaretDownIcon size={12} className="text-kumo-subtle" /></Button>} />
               <DropdownMenu.Content className="min-w-64">
-                <DropdownMenu.Item icon={FloppyDiskIcon} onClick={() => ouvrir("sauvegarder")}>Sauvegarder maintenant…</DropdownMenu.Item>
+                <DropdownMenu.Item icon={FloppyDiskIcon} disabled={etat === "arretee" || etat === "interrompue"} onClick={() => ouvrir("sauvegarder")}>Sauvegarder maintenant…</DropdownMenu.Item>
                 <DropdownMenu.Item icon={ClockCounterClockwiseIcon} disabled={app.previous.length === 0 || etat === "arretee"} onClick={() => ouvrir("retour")}>Revenir à une version précédente…</DropdownMenu.Item>
                 <DropdownMenu.Separator />
                 <DropdownMenu.Item icon={TrashIcon} variant="danger" onClick={() => ouvrir("retirer")}>Retirer du serveur…</DropdownMenu.Item>
@@ -100,7 +100,7 @@ function Contenu({ app, erreur }: { app: DetailApplication; erreur: Error | unde
       <Confirmation ouvert={fenetre === "sauvegarder"} fermer={fermer} titre="Sauvegarder maintenant ?" action="Sauvegarder"
         texte="L’application est coupée le temps de copier ensemble la base et les fichiers." surAction={() => commander("backup")} />
       <Confirmation ouvert={fenetre === "remettre"} fermer={fermer} titre={`Remettre ${app.name} en service ?`} action="Remettre en service"
-        texte={`L’application redémarre en ${app.version}. Si une opération s’est arrêtée avant la fin, la copie faite juste avant est d’abord restaurée.`} surAction={() => commander("recover")} />
+        texte={`L’application redémarre en ${app.version}. Si une opération s’est arrêtée avant la réouverture, la copie faite juste avant est d’abord restaurée.`} surAction={() => commander("recover")} />
       <Confirmation ouvert={fenetre === "retirer"} fermer={fermer} danger titre={`Retirer ${app.name} de ${app.host.name} ?`} action="Retirer" bloque={mot !== app.application}
         texte="L’application est arrêtée et son adresse fermée. Ses données et ses sauvegardes restent sur le serveur."
         surAction={async () => { await commander("remove", { confirm: mot }); aller("/applications"); }}>
@@ -154,13 +154,13 @@ function Situation({ app, ouvrir, commander }: { app: DetailApplication; ouvrir:
   );
   if (etat === "interrompue") return (
     <Banner variant="error" icon={icone} title="Opération interrompue"
-      description={<span className="block">TWT Deploy a redémarré pendant l’opération. L’application est peut-être arrêtée.
+      description={<span className="block">Son résultat n’a pas pu être confirmé. L’application est peut-être arrêtée.
         <span className="mt-3 flex flex-wrap gap-2">{app.operation === "install" ? relancer : app.address && <Agir variant="primary" size="sm" raison={raison} onClick={() => ouvrir("remettre")}>Remettre en service</Agir>}{journal}</span></span>} />
   );
   if (etat === "arretee") return (
     <Banner variant="error" icon={icone} title={`${app.name} est arrêté sur ${app.host.name}`}
       description={<span className="block">{OBJETS[app.operation](visee)} et la {app.version} n’a pas pu être remise. Sa copie est gardée sur le serveur. Corrigez la cause indiquée dans le journal, puis restaurez-la.
-        <span className="mt-3 flex flex-wrap gap-2"><Agir variant="primary" size="sm" raison={raison} onClick={() => ouvrir("remettre")}>Restaurer la sauvegarde</Agir>{journal}</span></span>} />
+        <span className="mt-3 flex flex-wrap gap-2">{app.operation === "install" ? relancer : <Agir variant="primary" size="sm" raison={raison} onClick={() => ouvrir("remettre")}>Restaurer la sauvegarde</Agir>}{journal}</span></span>} />
   );
   const remise = retourDe(app.steps) === "ok";
   return (
@@ -204,6 +204,7 @@ function MisesAJour({ app, occupe }: { app: DetailApplication; occupe: boolean }
         { libelle: "Installation", valeur: "À la main" },
         { libelle: "Dernière lecture du catalogue", valeur: app.catalogue.read_at ? dite(app.catalogue.read_at) : "Catalogue installé avec TWT Deploy" },
       ]} />
+      {etatDe(app) === "inconnue" && <p className="mt-3 mb-0 text-base text-pretty text-kumo-subtle">La version installée n’a pas pu être comparée au catalogue. Vérifiez que TWT Deploy et son module Ansible sont installés et à jour.</p>}
       {!app.kept && (
         <div className="mt-4 border-t border-kumo-hairline pt-4">
           <Agir size="sm" variant="secondary" icon={LockSimpleIcon} raison={occupe ? "Une opération est en cours." : undefined} onClick={() => garder(app, true)}>Rester sur la {app.version}</Agir>

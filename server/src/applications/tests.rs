@@ -493,6 +493,32 @@ fn an_altered_catalogue_is_ignored_and_an_altered_release_launches_nothing() {
 }
 
 #[test]
+fn a_version_is_up_to_date_only_when_the_catalogue_could_be_compared() {
+    let mut db = setup();
+    let id = umami(&mut db);
+    let checked = |db: &Connection, root: &Path| {
+        let app = detail(db, root, id).unwrap().unwrap();
+        assert_eq!(app["available"], Value::Null);
+        assert_eq!(overview(db, root).unwrap()[0]["checked"], app["checked"]);
+        app["checked"].clone()
+    };
+    assert_eq!(checked(&db, module_root()), true);
+    assert_eq!(checked(&db, Path::new("/module-absent")), false);
+    // A newer module is published, but its catalogue needs an engine this server does not have.
+    db.execute(
+        "INSERT INTO application_catalogue(id,version) VALUES(1,'9.9.9')
+         ON CONFLICT(id) DO UPDATE SET version=excluded.version",
+        [],
+    )
+    .unwrap();
+    assert_eq!(checked(&db, module_root()), false);
+    receive(&db, |_| ());
+    assert_eq!(checked(&db, module_root()), true);
+    db.execute("DELETE FROM application_catalogue", []).unwrap();
+    assert_eq!(checked(&db, module_root()), true);
+}
+
+#[test]
 fn a_new_module_drops_the_catalogue_received_by_the_former_one() {
     let db = setup();
     follow_installed_module(&db).unwrap();

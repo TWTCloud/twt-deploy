@@ -11,7 +11,7 @@ const app: DetailApplication = {
   status: "success", operation: "install", step: "controle", step_status: "ok", reason: null, last_backup: "/var/lib/pxe-tools-applications/backups/exemple.tar",
   last_backup_at: SAUVEGARDE, target_version: null, kept: false, steps: [], ended_at: "2026-12-20T10:00:00Z",
   host: { kind: "devices", id: "6", name: "atelier-06" },
-  available: { version: "34.0.7", published_at: "2026-12-10", notes: { fr: ["Corrections des partages"], en: ["Fixes for shares"] }, changes_data: true },
+  available: { version: "34.0.7", published_at: "2026-12-10", notes: { fr: ["Corrections des partages"], en: ["Fixes for shares"] }, changes_data: true }, checked: true,
   ready: true, release: { published_at: "2026-11-20", digest: `sha256:${"a1b2c3d4".repeat(8)}` }, previous: [], history: [], catalogue,
 };
 const echec: Partial<DetailApplication> = {
@@ -29,7 +29,8 @@ test("la liste du serveur montre la version et l’état de chaque installation"
   await ouvrir(page, "/applications", "Applications");
   const ligne = page.getByRole("row", { name: /atelier-06/ });
   await expect(ligne.getByText("3.5.0")).toBeVisible();
-  await expect(ligne.getByText("À jour")).toBeVisible();
+  // Ce serveur d’essai n’a pas le module des applications : aucun catalogue n’a pu être comparé.
+  await expect(ligne.getByText("Version non vérifiée")).toBeVisible();
   await ligne.getByRole("link").click();
   await expect(page).toHaveURL(new RegExp(`#/applications/${id}$`));
   await expect(page.getByRole("link", { name: "Ouvrir l’application" })).toHaveAttribute("href", "https://mesure.exemple.test");
@@ -46,20 +47,22 @@ test("la liste trie ce qui demande une action, se filtre et tient sur un télép
     item(1, "Umami", {}), item(2, "Nextcloud", { available: app.available }), item(3, "Gitea", { ...echec }),
     item(4, "GLPI", { status: "running", operation: "update", target_version: "11.0.8", steps: [["application", "sauvegardee", null]] }),
     item(5, "WordPress", { kept: true, available: app.available }),
+    item(7, "Paperless-ngx", { checked: false }),
     item(6, "Dolibarr", { ...echec, steps: [["controle", "echec", null], ["retour", "echec", null]] }),
   ] };
   await jouer(page, "GET", "/admin/api/application-installs", reponse);
   await verifierOuverture(page, "/applications", "Applications");
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.getByText("Le nouveau catalogue a été refusé")).toBeVisible();
-  await expect(page.getByRole("row").getByRole("link")).toHaveText([/^Dolibarr/, /^Gitea/, /^GLPI/, /^Nextcloud/, /^WordPress/, /^Umami/]);
+  await expect(page.getByRole("row").getByRole("link")).toHaveText([/^Dolibarr/, /^Gitea/, /^GLPI/, /^Nextcloud/, /^Paperless-ngx/, /^WordPress/, /^Umami/]);
   await expect(page.getByRole("table").getByText("Échec, ancienne version remise")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Paperless-ngx/ }).getByText("Version non vérifiée")).toBeVisible();
   await expect(page.getByRole("table").getByText("Étape 2 sur 4 : installation")).toBeVisible();
   await page.getByRole("combobox", { name: "État" }).click();
   await page.getByRole("option", { name: "À traiter" }).click();
-  await expect(page.getByText("2 sur 6 installations")).toBeVisible();
+  await expect(page.getByText("2 sur 7 installations")).toBeVisible();
   await page.getByRole("textbox", { name: "Rechercher une application ou un serveur" }).fill("dolí");
-  await expect(page.getByText("1 sur 6 installations")).toBeVisible();
+  await expect(page.getByText("1 sur 7 installations")).toBeVisible();
 });
 
 test("sans application, la liste dit où en installer une", async ({ page }) => {
@@ -105,12 +108,23 @@ test("les étapes se suivent en direct, puis l’échec dit que l’ancienne ver
 });
 
 test("une application arrêtée se remet en service depuis sa fiche", async ({ page }) => {
-  await jouer(page, "GET", FICHE, { ...app, ...echec, steps: [["controle", "echec", null], ["retour", "echec", null]] });
+  await jouer(page, "GET", FICHE, { ...app, ...echec, operation: "backup", steps: [["controle", "echec", null], ["retour", "echec", null]] });
   await ouvrir(page, "/applications/81", TITRE);
   await expect(page.getByText("Nextcloud est arrêté sur atelier-06")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ouvrir l’application" })).toBeDisabled();
   const demandes = await jouer(page, "POST", `${FICHE}/recover`, {});
   await page.getByRole("button", { name: "Restaurer la sauvegarde" }).click();
   await page.getByRole("button", { name: "Remettre en service" }).click();
+  await expect.poll(() => demandes.length).toBe(1);
+});
+
+test("une opération au résultat inconnu propose de remettre l’application en service", async ({ page }) => {
+  await jouer(page, "GET", FICHE, { ...app, operation: "update", status: "interrupted", target_version: "34.0.7", steps: [["application", "sauvegardee", null]] });
+  await ouvrir(page, "/applications/81", TITRE);
+  await expect(page.getByText("Son résultat n’a pas pu être confirmé. L’application est peut-être arrêtée.")).toBeVisible();
+  const demandes = await jouer(page, "POST", `${FICHE}/recover`, {});
+  await page.getByRole("button", { name: "Remettre en service" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remettre en service" }).click();
   await expect.poll(() => demandes.length).toBe(1);
 });
 
