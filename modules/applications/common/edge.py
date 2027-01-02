@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import ssl
 
-from runtime import NETWORK, PROJECT, Refusal, compose, hostname, private_json, request, run, save, service, start_services, wait_for, write
+from runtime import CONTROL, NETWORK, PROJECT, Refusal, compose, hostname, private_json, request, run, save, service, start_services, wait_for, write
 
 
 def caddyfile(routes, mode):
@@ -14,6 +14,8 @@ def caddyfile(routes, mode):
             lines.append('    tls internal')
         if route['deny']:
             lines.extend([f'    @setup path_regexp {route["deny"]}', '    respond @setup 404'])
+        if 'control' in route:
+            lines.extend([f'    @closed not header {CONTROL} {route["control"]}', '    respond @closed 503'])
         lines.append(f'    reverse_proxy {app_id}:{route["port"]} {{')
         if mode == 'behind':
             lines.append('        header_up X-Forwarded-Proto https')
@@ -89,7 +91,7 @@ class Edge:
         save(self.index, routes)
 
     def verify(self, route, config, path, progress):
-        host = route['hostname']
+        host, control = route['hostname'], route.get('control')
         address = '127.0.0.1' if config['mode'] == 'public' else config['bind']
         if config['mode'] == 'behind':
             progress('certificat', 'delegue')
@@ -103,12 +105,12 @@ class Edge:
                     return ssl.create_default_context(cafile=self.path / 'data/caddy/pki/authorities/local/root.crt')
                 return ssl.create_default_context()
 
-            wait_for(lambda: request(address, port, host, path, tls_context(), 'HEAD')[0] < 500,
+            wait_for(lambda: request(address, port, host, path, tls_context(), 'HEAD', control)[0] < 500,
                      120, 'Le certificat de la façade est indisponible.')
             context = tls_context()
             progress('certificat')
 
         progress('controle', 'en_cours')
-        wait_for(lambda: request(address, port, host, path, context)[0] == 200,
+        wait_for(lambda: request(address, port, host, path, context, control=control)[0] == 200,
                  20, 'La page de connexion ne répond pas via la façade.')
         progress('controle')

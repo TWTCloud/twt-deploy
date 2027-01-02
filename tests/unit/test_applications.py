@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
+import contextlib
 import copy
 import io
 import json
@@ -53,6 +54,10 @@ class Catalogue(unittest.TestCase):
         for app_id, manifest in definitions():
             with self.subTest(application=app_id):
                 validator.validate(manifest)
+                self.assertEqual(set(manifest['releases']), set(manifest['images']['web']))
+                for version, release in manifest['releases'].items():
+                    self.assertLessEqual(manage.version_order(release.get('data_compatible_from', version)),
+                                         manage.version_order(version))
                 invalid = copy.deepcopy(manifest)
                 invalid['images']['db'] = 'postgres:latest'
                 with self.assertRaises(ValidationError):
@@ -464,6 +469,127 @@ class Deployment(unittest.TestCase):
         self.assertEqual(fixture.read_text(), 'data before update')
         self.assertEqual(runtime.private_json(app.record), before)
         self.assertFalse(app.pending.exists())
+
+    def installed(self, version='3.4.5'):
+        events = []
+        app = manage.App('docuseal', lambda step, state='ok': events.append((step, state)))
+        app.path.mkdir()
+        app.state = {'id': app.id, 'version': version, 'active': True, 'facade': {'mode': 'lan', 'bind': '127.0.0.1'},
+                     'settings': {'hostname': 'docuseal.example.test'}, 'images': {**app.images(version), 'db': 'base-en-place'}}
+        runtime.save(app.record, app.state)
+        (app.path / 'fixture').write_text('données en place')
+        return app, events
+
+    def replacing(self, app, **activate):
+        return (patch.object(app, 'command'), patch.object(app.edge, 'check'), patch.object(app.edge, 'route'),
+                patch.object(app, 'stop'), patch.object(app, 'configure'), patch.object(app, 'diagnose'),
+                patch.object(app, 'activate', **activate))
+
+    def test_rollback_changes_only_the_application_image_and_copies_the_state_left(self):
+        app, _ = self.installed()
+        for item in (*self.replacing(app), patch.object(app, 'snapshot')):
+            self.enterContext(item)
+        for refused in ('3.4.5', '9.9.9'):
+            with self.assertRaises(runtime.Refusal):
+                app.rollback({'version': refused})
+        app.rollback({'version': '3.4.4'})
+        self.assertEqual(app.state['version'], '3.4.4')
+        self.assertEqual(app.state['images']['web'], app.manifest['images']['web']['3.4.4'])
+        self.assertEqual(app.state['images']['db'], 'base-en-place')
+        app.activate.assert_called_once_with(upgrade=False)
+        app.snapshot.assert_called_once_with(Path(app.replaced_backup), restart=False)
+        self.assertFalse(app.pending.exists())
+
+    def test_a_failed_replacement_names_the_failed_step_then_the_return(self):
+        for recovery, last, message in (
+                (None, ('retour', 'ok'), 'La version précédente a été restaurée.'),
+                (OSError('Disque plein'), ('retour', 'echec'), 'La reprise a échoué.')):
+            with self.subTest(last=last):
+                shutil.rmtree(self.root / 'apps/docuseal', ignore_errors=True)
+                app, events = self.installed('3.4.4')
+
+                def activate(**_):
+                    app.progress('controle', 'en_cours')
+                    raise runtime.Refusal('contrôle')
+
+                with contextlib.ExitStack() as stack:
+                    for item in self.replacing(app, side_effect=activate):
+                        stack.enter_context(item)
+                    stack.enter_context(patch.object(app, 'snapshot'))
+                    stack.enter_context(patch.object(app, 'recover', side_effect=recovery))
+                    with self.assertRaisesRegex(runtime.Refusal, message):
+                        app.update({})
+                self.assertEqual(events[-4:], [('controle', 'en_cours'), ('controle', 'echec'), ('retour', 'en_cours'), last])
+                app.pending.unlink(missing_ok=True)
+
+    def test_recover_finishes_an_interrupted_return_or_starts_the_application_again(self):
+        app, events = self.installed()
+        runtime.save(app.pending, {'backup': None})
+        with patch.object(app, 'recover', side_effect=app.pending.unlink) as recover, patch.object(app, 'activate') as activate:
+            self.assertEqual(app.execute({'action': 'recover'})['version'], '3.4.5')
+            recover.assert_called_once()
+            activate.assert_not_called()
+            self.assertEqual(events, [('retour', 'en_cours'), ('retour', 'ok'), ('controle', 'ok')])
+            app.execute({'action': 'recover'})
+            activate.assert_called_once()
+
+    def test_an_application_left_stopped_says_so_whatever_the_action(self):
+        def stopped(app, **_):
+            app.progress('controle', 'en_cours')
+            raise runtime.Refusal('contrôle')
+
+        for action, pending in (('backup', True), ('recover', True), ('recover', False), ('backup', False)):
+            with self.subTest(action=action, pending=pending):
+                shutil.rmtree(self.root / 'apps/docuseal', ignore_errors=True)
+                app, events = self.installed()
+                app.pending.unlink(missing_ok=True)
+                if pending:
+                    runtime.save(app.pending, {'backup': None})
+                with (patch.object(app, 'recover', side_effect=lambda: stopped(app)),
+                      patch.object(app, 'activate', side_effect=lambda: stopped(app)),
+                      patch.object(app, 'command'), patch.object(app, 'diagnose'),
+                      patch.object(manage, 'run', return_value=Mock(stdout='0')), patch.object(manage, 'archive'),
+                      self.assertRaises(runtime.Refusal)):
+                    app.execute({'action': action, 'backup': str(self.root / 'copie.tar')})
+                self.assertEqual(events[-1], ('retour', 'echec'))
+
+    def test_the_address_stays_closed_to_visitors_until_the_control_has_passed(self):
+        app, _ = self.installed()
+        runtime.save(app.pending, {'backup': None})
+        seen = []
+
+        def route(_, entry):
+            seen.append(('route', entry, runtime.private_json(app.pending).get('opened', False)))
+
+        with (patch.object(app, 'start'), patch.object(app.edge, 'route', side_effect=route),
+              patch.object(app.edge, 'verify', side_effect=lambda entry, *_: seen.append(('verify', entry, False)))):
+            app.activate()
+        (_, closed, before), (_, controlled, _), (_, opened, after) = seen
+        self.assertEqual((opened, before, after), (app.route, False, True))
+        self.assertEqual(controlled, closed)
+        rules = edge.caddyfile({'docuseal': closed}, 'lan')
+        self.assertIn(f'@closed not header {runtime.CONTROL} {closed["control"]}\n    respond @closed 503', rules)
+        self.assertNotIn('@closed', edge.caddyfile({'docuseal': opened}, 'lan'))
+
+    def test_a_cut_after_the_reopening_never_puts_the_former_copy_back(self):
+        for action in ('backup', 'recover'):
+            with self.subTest(action=action):
+                shutil.rmtree(self.root / 'apps/docuseal', ignore_errors=True)
+                app, _ = self.installed()
+                runtime.save(app.pending, {'backup': str(self.root / 'ancienne.tar'), 'opened': True})
+                with (patch.object(app, 'recover') as recover, patch.object(app, 'activate') as activate,
+                      patch.object(app, 'snapshot') as snapshot):
+                    outcome = app.execute({'action': action, 'backup': str(self.root / 'copie.tar')})
+                recover.assert_not_called()
+                self.assertEqual(outcome['replaced_backup'], str(self.root / 'ancienne.tar'))
+                (snapshot if action == 'backup' else activate).assert_called_once()
+                self.assertFalse(app.pending.exists())
+
+    def test_restore_refuses_a_missing_backup_before_touching_the_service(self):
+        app, _ = self.installed()
+        with patch.object(app, 'stop') as stop, self.assertRaisesRegex(runtime.Refusal, 'introuvable'):
+            app.restore({'backup': str(self.root / 'absente.tar')})
+        stop.assert_not_called()
 
     def test_extract_refuses_path_escape(self):
         archive = self.root / 'backup.tar'
